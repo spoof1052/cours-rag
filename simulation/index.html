@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulateur RAG pas à pas</title>
+<meta name="claude:search" content="Simulateur interactif qui montre les six étapes d'un RAG sur un court rapport annuel fictif : découpage en chunks, embeddings TF-IDF, base vectorielle, recherche sémantique, BM25 et hybride, construction du prompt et évaluation. On règle la taille des chunks, le chevauchement, la méthode et k avec des curseurs et on voit l'effet en direct. Page sombre bleu nuit, schéma de pipeline cliquable, cartes de chunks et carte 2D.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: un cours clair et calme, comme une planche d'atlas annotée.
+   IDEA: une ligne de production (pipeline) dont chaque station s'ouvre et se règle.
+   PICTURE: le pipeline des 6 stations en haut, puis la station active dessinée en grand.
+   COLOUR and TYPE: fond bleu nuit #0a2540, ciel #8fd3ff, blanc, rose signal #ff5c8a ; Hanken Grotesk.
+   LAYOUT: trois bandes sur un même axe : pipeline, réglages + visualisation, explication. */
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0f2f52;--bg3:#163b63;--ink:#f3f7fb;--mute:#a9bfd6;--sky:#8fd3ff;--pink:#ff5c8a;--line:#24507e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,3.5vw,48px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:300;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 8px;text-wrap:balance}
+h2{font-size:22px;font-weight:600;margin:0 0 6px}
+p{margin:0 0 10px;max-width:70ch}
+.lead{color:var(--mute);font-size:17px}
+.pipe{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:22px;position:relative}
+.pipe::before{content:"";position:absolute;left:6%;right:6%;top:34px;height:2px;background:var(--line)}
+.st{position:relative;background:none;border:0;color:var(--mute);font:inherit;cursor:pointer;padding:0;text-align:center;min-height:44px}
+.st .dot{width:68px;height:68px;margin:0 auto 8px;border-radius:50%;background:var(--bg2);border:2px solid var(--line);display:grid;place-items:center;font-size:24px;font-weight:700;color:var(--sky);transition:transform .2s}
+.st .nm{font-size:14px;line-height:1.25;display:block}
+.st[aria-current=true] .dot{background:var(--sky);color:var(--bg);border-color:var(--sky);transform:scale(1.08)}
+.st[aria-current=true] .nm{color:var(--ink);font-weight:600}
+.st:focus-visible .dot{outline:3px solid var(--pink);outline-offset:3px}
+.stage{background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:28px}
+.ctl label{display:block;font-size:14px;color:var(--mute);margin:14px 0 4px}
+.ctl output{float:right;color:var(--ink);font-weight:600}
+input[type=range]{width:100%;accent-color:var(--sky);height:28px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.chip,.btn{background:var(--bg3);border:1px solid var(--line);color:var(--ink);font:inherit;font-size:14px;padding:9px 12px;border-radius:8px;cursor:pointer;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--sky);color:var(--bg);border-color:var(--sky);font-weight:600}
+.chip{font-size:13px;padding:6px 10px;min-height:34px;text-align:left}
+button:focus-visible,input:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+input[type=text]{width:100%;font:inherit;font-size:16px;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.stats{display:flex;flex-wrap:wrap;gap:22px 34px;margin:4px 0 14px}
+.stat b{display:block;font-size:clamp(26px,3.4vw,38px);font-weight:300;line-height:1;color:var(--sky)}
+.stat span{font-size:13px;color:var(--mute)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;max-height:520px;overflow:auto;padding-right:4px}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.45}
+.card .id{display:flex;justify-content:space-between;color:var(--sky);font-size:13px;font-weight:600;margin-bottom:4px}
+.card.cut{border-left:4px solid var(--pink)}
+mark{background:rgba(255,92,138,.28);color:var(--ink);border-radius:3px;padding:0 1px}
+.fig{position:relative;min-height:340px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.res{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.res h3{margin:0 0 8px;font-size:15px}
+.row{font-size:13px;margin:6px 0}
+.bar{height:6px;background:var(--bg3);border-radius:3px;margin-top:3px}
+.bar i{display:block;height:100%;background:var(--sky);border-radius:3px}
+.row.good .bar i{background:var(--pink)}
+.row.good b{color:var(--pink)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px;font-size:13px;white-space:pre-wrap;overflow-x:auto;max-height:420px;overflow-y:auto;margin:0}
+.answer{background:var(--bg);border-left:4px solid var(--sky);padding:12px 14px;border-radius:6px;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:400}
+td.n,th.n{text-align:right;white-space:nowrap}
+.ok{color:var(--sky);font-weight:600}.ko{color:var(--pink);font-weight:600}
+.mat{display:grid;gap:2px;font-size:11px;overflow:auto}
+.mat div{min-height:20px;display:grid;place-items:center;border-radius:2px}
+.mat .h{color:var(--mute);writing-mode:vertical-rl;transform:rotate(180deg);min-height:90px;place-items:end center;font-size:12px}
+.mat .r{color:var(--sky);place-items:center start;padding-right:6px;font-size:12px;white-space:nowrap}
+.explain{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:28px}
+.note{color:var(--mute);font-size:14px}
+.tag{display:inline-block;background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:13px;color:var(--sky)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+@media(max-width:900px){.grid,.explain{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.pipe{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:16px}.pipe::before{display:none}.st .dot{width:52px;height:52px;font-size:19px}table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.st .dot{transition:none}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>Un RAG, station par station</h1>
+  <p class="lead">Règle chaque étape et regarde l'effet sur la suite. Le document est un extrait <b>fictif</b> de 8 pages (« Exemple SA », chiffres inventés), le même que dans les notebooks.</p>
+  <nav class="pipe" id="pipe" aria-label="Étapes du RAG"></nav>
+</div></header>
+
+<main class="band stage"><div class="wrap grid">
+  <section class="ctl" id="ctl" aria-label="Réglages"></section>
+  <section id="view" aria-live="polite"></section>
+</div></main>
+
+<section class="band"><div class="wrap explain">
+  <div id="explain"></div>
+  <aside class="note" id="aside"></aside>
+</div></section>
+
+<script>
+{
+const PAGES=[
+"Exemple SA – Document d'enregistrement universel 2024\n\nMessage du Président\n\nL'année 2024 a été marquée par une croissance solide dans toutes nos zones géographiques. Nous avons poursuivi nos investissements dans la recherche, le numérique et la transition énergétique, tout en améliorant notre rentabilité.",
+"1.2 Chiffres clés\n\nLe chiffre d'affaires consolidé s'établit à 12 450 millions d'euros en 2024, en hausse de 6,3 % par rapport à 2023 (11 712 millions d'euros).\n\nLe résultat opérationnel courant atteint 2 115 millions d'euros, soit une marge opérationnelle de 17,0 %, contre 16,2 % en 2023.\n\nLe résultat net part du groupe s'élève à 1 380 millions d'euros.",
+"1.3 Répartition géographique des ventes\n\nL'Europe reste notre premier marché avec 5 230 millions d'euros de ventes, soit 42 % du total. Les Amériques représentent 4 110 millions d'euros et l'Asie 3 110 millions d'euros.\n\nLa croissance la plus forte provient de l'Asie (+11,8 %), portée par l'Inde et l'Indonésie.",
+"1.4 Effectifs\n\nAu 31 décembre 2024, le groupe employait 48 200 collaborateurs dans 62 pays, contre 46 900 un an plus tôt.\n\nLa part des femmes dans les postes de direction atteint 41 %. Le groupe a consacré en moyenne 28 heures de formation par salarié.",
+"4.1 Facteurs de risque\n\nLe groupe est exposé à des risques de change, notamment sur le dollar américain et le yuan, qui représentent ensemble 38 % du chiffre d'affaires.\n\nLe risque de cyberattaque est classé parmi les risques majeurs. Un plan de continuité d'activité est testé chaque année sur l'ensemble des sites industriels.",
+"5.2 Dividende et retour aux actionnaires\n\nLe conseil d'administration proposera à l'assemblée générale un dividende de 3,40 euros par action au titre de l'exercice 2024, contre 3,10 euros l'année précédente.\n\nUn programme de rachat d'actions de 500 millions d'euros sera exécuté en 2025.",
+"6.1 Émissions de gaz à effet de serre\n\nLes émissions des scopes 1 et 2 ont diminué de 12 % par rapport à 2019, année de référence de notre trajectoire climat.\n\nL'objectif est une réduction de 50 % d'ici 2030. La part d'électricité renouvelable dans nos usines atteint 76 %.",
+"7.1 Gouvernance\n\nLe conseil d'administration compte 12 administrateurs, dont 6 femmes et 7 administrateurs indépendants. Il s'est réuni 9 fois en 2024, avec un taux d'assiduité de 97 %."];
+const JEU=[["Quel est le chiffre d'affaires consolidé 2024 ?",2],["Combien l'entreprise a-t-elle vendu l'an dernier ?",2],["Quelle était la marge opérationnelle en 2023 ?",2],["Quel est le résultat net part du groupe ?",2],["Combien de ventes réalise le groupe en Europe ?",3],["Quelle est la croissance des ventes en Asie ?",3],["Combien de collaborateurs fin 2024 ?",4],["Quelle part de femmes dans les postes de direction ?",4],["Quel poids représentent le dollar et le yuan dans les ventes ?",5],["Quel dividende par action est proposé pour 2024 ?",6],["Quel est le montant du programme de rachat d'actions ?",6],["De combien ont baissé les émissions scope 1 et 2 depuis 2019 ?",7],["Quelle part d'électricité renouvelable dans les usines ?",7],["Combien de fois le conseil s'est-il réuni ?",8]];
+const STOP=new Set("le la les l un une des de du d et en à a au aux ce ces cette se sa son ses sur par pour dans avec qui que qu ne pas plus est sont été être ont il elle ils nous notre nos vous leur leurs ou où y s n c j m t".split(" "));
+const STEPS=[["decoupage","Découper","01"],["embeddings","Vectoriser","02"],["base","Indexer","03"],["recherche","Chercher","04"],["generation","Répondre","05"],["evaluation","Évaluer","06"]];
+const S={step:0,taille:160,chev:40,strat:"fixe",mode:"hybride",k:3,q:JEU[1][0]};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const tok=t=>(t.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>!STOP.has(w));
+
+/* ---------- découpage ---------- */
+function unites(t,n){const u=[];for(let p of t.split("\n\n")){p=p.trim();if(!p)continue;if(p.length<=n){u.push(p);continue}
+  for(let ph of p.split(/(?<=[.!?;])\s+/)){while(ph.length>n){let c=ph.lastIndexOf(" ",n);if(c<=0)c=n;u.push(ph.slice(0,c));ph=ph.slice(c).trim()}if(ph)u.push(ph)}}return u}
+function structure(t,n,ov){const out=[];let cur=[],garde=0;for(const u of unites(t,n)){if(cur.length&&[...cur,u].join(" ").length>n){out.push({t:cur.join(" "),ov:garde});const g=[];for(let i=cur.length-1;i>=0;i--){if([cur[i],...g].join(" ").length>ov)break;g.unshift(cur[i])}while(g.length&&[...g,u].join(" ").length>n)g.shift();cur=g;garde=g.length?g.join(" ").length+1:0}cur.push(u)}if(cur.length)out.push({t:cur.join(" "),ov:garde});return out}
+function fixe(t,n,ov){t=t.replace(/\n\n/g," ");const out=[],pas=Math.max(1,n-ov);for(let i=0;i<t.length;i+=pas){const s=t.slice(i,i+n);if(s.trim())out.push({t:s,ov:i?Math.min(ov,s.length):0,cut:i>0&&/\S/.test(t[i-1]||"")&&/\S/.test(t[i])});if(i+n>=t.length)break}return out}
+function decouper(n,ov,strat){const r=[];PAGES.forEach((p,i)=>{(strat==="fixe"?fixe(p,n,ov):structure(p,n,ov)).forEach((c,j)=>{if(c.t.trim().length>=20)r.push({...c,page:i+1,id:`p${i+1}·c${j}`})})});return r}
+
+/* ---------- TF-IDF, BM25, RRF ---------- */
+function index(chunks){const docs=chunks.map(c=>tok(c.t)),df=new Map();docs.forEach(d=>new Set(d).forEach(w=>df.set(w,(df.get(w)||0)+1)));
+  const vocab=[...df.keys()].sort(),N=docs.length,pos=new Map(vocab.map((w,i)=>[w,i])),idf=vocab.map(w=>Math.log((N+1)/(df.get(w)+1))+1);
+  const enc=ws=>{const v=new Float64Array(vocab.length);ws.forEach(w=>{const j=pos.get(w);if(j!==undefined)v[j]+=idf[j]});const n=Math.hypot(...v)||1;return v.map(x=>x/n)};
+  const V=docs.map(enc),len=docs.map(d=>d.length),moy=len.reduce((a,b)=>a+b,0)/Math.max(1,N);
+  const bidf=new Map([...df].map(([w,f])=>[w,Math.log(1+(N-f+.5)/(f+.5))]));
+  const tf=docs.map(d=>{const m=new Map();d.forEach(w=>m.set(w,(m.get(w)||0)+1));return m});
+  const bm25=q=>{const s=new Array(N).fill(0);new Set(tok(q)).forEach(w=>{if(!bidf.has(w))return;tf.forEach((m,i)=>{const f=m.get(w)||0;if(f)s[i]+=bidf.get(w)*f*2.5/(f+1.5*(.25+.75*len[i]/moy))})});return s};
+  const cos=q=>{const v=enc(tok(q));return V.map(d=>d.reduce((a,x,i)=>a+x*v[i],0))};
+  return {vocab,idf,V,enc,bm25,cos,chunks}}
+const order=s=>s.map((x,i)=>[x,i]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]);
+function chercher(I,q,mode,k){const c=I.cos(q),b=I.bm25(q);
+  if(mode==="semantique")return order(c).slice(0,k).map(i=>[c[i],i]);
+  if(mode==="mots_cles")return order(b).slice(0,k).map(i=>[b[i],i]);
+  const tot=new Map();[order(c).slice(0,20),order(b).slice(0,20)].forEach(o=>o.forEach((i,r)=>tot.set(i,(tot.get(i)||0)+1/(61+r))));
+  return [...tot].sort((a,b)=>b[1]-a[1]).slice(0,k).map(([i,s])=>[s,i])}
+function evaluer(I,mode,k){let hit=0,rr=0;const det=JEU.map(([q,p])=>{const pg=chercher(I,q,mode,k).map(([,i])=>I.chunks[i].page);const r=pg.indexOf(p)+1;if(r){hit++;rr+=1/r}return r});return {rap:hit/JEU.length,mrr:rr/JEU.length,det}}
+
+/* ---------- ACP 2D par itération de puissance ---------- */
+function acp(V){const n=V.length,d=V[0]?.length||0,m=new Float64Array(d);V.forEach(v=>v.forEach((x,j)=>m[j]+=x/n));const X=V.map(v=>v.map((x,j)=>x-m[j]));const axes=[];
+  for(let a=0;a<2;a++){let w=new Float64Array(d).map((_,j)=>Math.sin(j*7.3+a*3.1+1));for(let it=0;it<60;it++){const s=X.map(r=>r.reduce((t,x,j)=>t+x*w[j],0));const nw=new Float64Array(d);X.forEach((r,i)=>r.forEach((x,j)=>nw[j]+=x*s[i]));axes.forEach(ax=>{const p=nw.reduce((t,x,j)=>t+x*ax[j],0);ax.forEach((x,j)=>nw[j]-=p*x)});const nn=Math.hypot(...nw)||1;w=nw.map(x=>x/nn)}axes.push(w)}
+  const proj=v=>axes.map(ax=>v.reduce((t,x,j)=>t+(x-m[j])*ax[j],0));return {pts:V.map(proj),proj}}
+
+/* ---------- rendu ---------- */
+let I,P,CH;
+function rebuild(){CH=decouper(S.taille,S.chev,S.strat);I=index(CH);P=acp(I.V)}
+const pipe=document.getElementById("pipe"),ctl=document.getElementById("ctl"),view=document.getElementById("view"),exp=document.getElementById("explain"),aside=document.getElementById("aside");
+pipe.innerHTML=STEPS.map(([id,nm],i)=>`<button class="st" data-i="${i}"><span class="dot">${i+1}</span><span class="nm">${nm}</span></button>`).join("");
+const slider=(id,lab,min,max,step,val,unit="")=>`<label for="${id}">${lab}<output id="${id}o">${val}${unit}</output></label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}">`;
+const seg=(name,opts,val)=>`<div class="seg" data-seg="${name}">${opts.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${v===val}">${l}</button>`).join("")}</div>`;
+const MODES=[["semantique","Sémantique"],["mots_cles","BM25"],["hybride","Hybride"]];
+const CTL={
+ decoupage:()=>`<h2>Réglages</h2><label>Stratégie</label>${seg("strat",[["fixe","Fixe"],["structure","Par structure"]],S.strat)}${slider("taille","Taille max d'un chunk",80,800,10,S.taille," car.")}${slider("chev","Chevauchement",0,Math.min(300,S.taille-20),10,Math.min(S.chev,S.taille-20)," car.")}<p class="note" style="margin-top:14px">Ces réglages s'appliquent à toutes les stations suivantes.</p>`,
+ embeddings:()=>`<h2>Choisir un chunk</h2><p class="note">Clique un point de la carte ou un chunk ci-dessous pour voir ses mots les plus lourds.</p><div class="seg" id="pick" style="max-height:340px;overflow:auto">${CH.map((c,i)=>`<button type="button" class="chip" data-c="${i}" aria-pressed="${i===(S.sel||0)}">${c.id}</button>`).join("")}</div>`,
+ base:()=>`<h2>La base</h2><p class="note">Chaque ligne est un chunk, chaque colonne un mot du vocabulaire. Plus la case est claire, plus le mot pèse dans le vecteur.</p>`,
+ recherche:()=>qctl()+`<label>Méthode affichée sur la carte</label>${seg("mode",MODES,S.mode)}`,
+ generation:()=>qctl()+`<label>Méthode</label>${seg("mode",MODES,S.mode)}${slider("k","k : nombre d'extraits fournis",1,8,1,S.k)}`,
+ evaluation:()=>`<h2>Réglages évalués</h2><label>Méthode</label>${seg("mode",MODES,S.mode)}${slider("k","k : top k regardé",1,8,1,S.k)}<p class="note" style="margin-top:14px">Change la taille des chunks à la station 1 et reviens ici : le score se recalcule.</p>`};
+function qctl(){return `<h2>Question</h2><input type="text" id="q" value="${esc(S.q)}" aria-label="Question"><label>Questions prêtes</label><div class="seg">${JEU.slice(0,7).map(([q])=>`<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}<button type="button" class="chip" data-q="Quel était le cours de bourse au 31 décembre 2024 ?">Cours de bourse au 31/12 (absent)</button></div>`}
+const pageDe=q=>(JEU.find(([x])=>x===q)||[])[1];
+
+const VIEW={
+ decoupage(){const cuts=CH.filter(c=>c.cut).length,lens=CH.map(c=>c.t.length),tot=CH.reduce((a,c)=>a+c.ov,0);
+  return `<div class="stats"><div class="stat"><b>${CH.length}</b><span>chunks</span></div><div class="stat"><b>${Math.round(lens.reduce((a,b)=>a+b,0)/lens.length)}</b><span>caractères en moyenne</span></div><div class="stat"><b>${tot}</b><span>caractères répétés (chevauchement)</span></div><div class="stat"><b style="color:${cuts?"var(--pink)":"var(--sky)"}">${cuts}</b><span>chunks qui commencent au milieu d'un mot</span></div></div>
+  <div class="cards">${CH.map(c=>`<div class="card${c.cut?" cut":""}"><div class="id"><span>${c.id}</span><span>${c.t.length} car.</span></div>${c.ov?`<mark>${esc(c.t.slice(0,c.ov))}</mark>${esc(c.t.slice(c.ov))}`:esc(c.t)}</div>`).join("")}</div>
+  <div class="legend"><span><mark>texte rose</mark> répété du chunk précédent</span><span><i style="background:var(--pink);border-radius:2px"></i>bord rose : coupure en plein mot</span></div>`},
+ embeddings(){const i=Math.min(S.sel||0,CH.length-1),v=I.V[i],top=[...v].map((x,j)=>[x,j]).filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]).slice(0,10);
+  return `<div class="stats"><div class="stat"><b>${I.vocab.length}</b><span>dimensions (un mot = une dimension)</span></div><div class="stat"><b>${Math.round(100*[...v].filter(x=>x===0).length/v.length)} %</b><span>de zéros dans ce vecteur</span></div></div>
+  <div class="fig" id="map"><svg></svg></div><h3 style="font-size:15px;margin:16px 0 6px">Les 10 mots les plus lourds de ${CH[i].id}</h3>${top.map(([x,j])=>`<div class="row">${esc(I.vocab[j])} <span class="note">${x.toFixed(3)}</span><div class="bar"><i style="width:${(100*x/top[0][0]).toFixed(1)}%"></i></div></div>`).join("")}`},
+ base(){const nc=Math.min(CH.length,24),cols=[...I.idf.keys()].sort((a,b)=>I.V.slice(0,nc).reduce((t,v)=>t+v[b],0)-I.V.slice(0,nc).reduce((t,v)=>t+v[a],0)).slice(0,16);
+  const mx=Math.max(...I.V.slice(0,nc).flatMap(v=>cols.map(j=>v[j])),.01);
+  return `<div class="stats"><div class="stat"><b>${CH.length} × ${I.vocab.length}</b><span>forme de la matrice (chunks × dimensions)</span></div><div class="stat"><b>${CH.length}</b><span>fiches de métadonnées (id, page, texte)</span></div></div>
+  <div class="mat" style="grid-template-columns:70px repeat(${cols.length},minmax(22px,1fr))"><div></div>${cols.map(j=>`<div class="h">${esc(I.vocab[j])}</div>`).join("")}${CH.slice(0,nc).map((c,r)=>`<div class="r">${c.id}</div>`+cols.map(j=>`<div style="background:rgba(143,211,255,${(I.V[r][j]/mx).toFixed(2)})" title="${esc(I.vocab[j])} : ${I.V[r][j].toFixed(3)}"></div>`).join("")).join("")}</div>
+  <p class="note" style="margin-top:10px">${nc<CH.length?`Les ${nc} premiers chunks sur ${CH.length}. `:""}16 mots les plus présents affichés sur ${I.vocab.length}. Chercher = multiplier cette matrice par le vecteur de la question.</p>`},
+ recherche(){const p=pageDe(S.q);const col=m=>{const r=chercher(I,S.q,m,5),mx=Math.max(...r.map(x=>x[0]),1e-9);return `<div class="res"><h3>${MODES.find(x=>x[0]===m)[1]}</h3>${r.map(([s,i],n)=>{const c=CH[i];return `<div class="row${c.page===p?" good":""}"><b>${n+1}.</b> ${c.id} <span class="note">${s.toFixed(3)}</span><div class="bar"><i style="width:${(100*s/mx).toFixed(1)}%"></i></div><span class="note">${esc(c.t.slice(0,70))}…</span></div>`}).join("")}</div>`};
+  return `<div class="fig" id="map" style="min-height:300px;margin-bottom:12px"><svg></svg></div><div class="cols">${MODES.map(([m])=>col(m)).join("")}</div>${p?`<p class="note" style="margin-top:8px">En rose : le chunk de la page ${p}, qui contient la réponse.</p>`:""}`},
+ generation(){const r=chercher(I,S.q,S.mode,S.k);const ext=r.map(([,i])=>`<extrait page="${CH[i].page}">\n${CH[i].t}\n</extrait>`).join("\n\n");
+  const prompt=`CONSIGNES (system)\nRéponds UNIQUEMENT avec les extraits fournis. Cite chaque chiffre sous la forme [page N]. Si la réponse n'y est pas, dis : « Je ne trouve pas cette information dans les documents fournis. »\n\nMESSAGE\nExtraits du rapport :\n\n${ext}\n\nQuestion : ${S.q}`;
+  const qw=new Set(tok(S.q));let best=null,bs=0;r.forEach(([,i])=>CH[i].t.split(/(?<=[.!?])\s+/).forEach(ph=>{const s=tok(ph).filter(w=>qw.has(w)).length;if(s>bs){bs=s;best=[ph,CH[i].page]}}));
+  const p=pageDe(S.q),vue=r.some(([,i])=>CH[i].page===p);
+  return `<div class="stats"><div class="stat"><b>${prompt.length}</b><span>caractères envoyés au LLM</span></div><div class="stat"><b style="color:${p?(vue?"var(--sky)":"var(--pink)"):"var(--mute)"}">${p?(vue?"oui":"non"):"?"}</b><span>la page de la réponse est dans les extraits</span></div></div>
+  <pre id="prompt">${esc(prompt)}</pre><button class="btn" id="copy" style="margin-top:8px">Copier le prompt</button>
+  <div class="answer"><b>Réponse « hors ligne » (phrase la plus proche, sans LLM)</b><br>${best?esc(best[0])+` <span class="tag">[page ${best[1]}]</span>`:"Je ne trouve pas cette information dans les documents fournis."}</div>
+  <p class="note" style="margin-top:8px">Cette page ne contacte aucun LLM. Dans le notebook 05, c'est Claude qui lit ce prompt et rédige la réponse. Colle le prompt copié dans Claude pour comparer.</p>`},
+ evaluation(){const e=evaluer(I,S.mode,S.k);const T=[120,220,400,800],grid=T.map(t=>{const ii=index(decouper(t,Math.round(t/5),S.strat));return MODES.map(([m])=>evaluer(ii,m,S.k).rap)});
+  return `<div class="stats"><div class="stat"><b>${Math.round(100*e.rap)} %</b><span>rappel@${S.k} : bonne page dans le top ${S.k}</span></div><div class="stat"><b>${e.mrr.toFixed(2)}</b><span>MRR (1 = toujours 1ʳᵉ)</span></div></div>
+  <table class="stack"><thead><tr><th>Question</th><th>Page attendue</th><th>Rang trouvé</th></tr></thead><tbody>${JEU.map(([q,p],n)=>`<tr><td>${esc(q)}</td><td class="n">${p}</td><td class="n ${e.det[n]?"ok":"ko"}">${e.det[n]?"rang "+e.det[n]:"raté"}</td></tr>`).join("")}</tbody></table>
+  <h3 style="font-size:15px;margin:20px 0 8px">Rappel@${S.k} selon la taille des chunks (stratégie « ${S.strat==="fixe"?"fixe":"par structure"} »)</h3>
+  <table><thead><tr><th>Taille</th>${MODES.map(m=>`<th class="n">${m[1]}</th>`).join("")}</tr></thead><tbody>${T.map((t,r)=>`<tr><td>${t} car.</td>${grid[r].map(v=>`<td class="n">${Math.round(100*v)} %</td>`).join("")}</tr>`).join("")}</tbody></table>`}};
+
+const EXP={
+ decoupage:["Découper le rapport en chunks","Un rapport annuel fait des centaines de pages : on ne peut pas tout donner au LLM. On le coupe en petits passages, chacun avec sa page d'origine pour pouvoir citer. La page s’ouvre sur la stratégie <b>fixe</b> : regarde les bords roses, les coupures tombent au milieu des mots et des nombres. Passe ensuite <b>par structure</b> et compare. La stratégie <b>par structure</b> remplit chaque chunk avec des paragraphes et des phrases entières. Le <b>chevauchement</b> répète la fin du chunk précédent pour qu'une information coupée reste entière quelque part."],
+ embeddings:["Transformer chaque chunk en vecteur","Un embedding transforme un texte en liste de nombres. Ici, c'est le TF-IDF fait main du notebook 02 : une dimension par mot, pondérée par sa rareté. La carte écrase ces centaines de dimensions en 2 (ACP) : les chunks qui partagent des mots se rapprochent. Un vrai modèle neuronal (notebook 02, partie 3) rapproche aussi les textes qui ont le même <b>sens</b> avec des mots différents."],
+ base:["Ranger les vecteurs dans une base","Une base vectorielle, au fond, c'est cette matrice plus la liste des chunks dans le même ordre. Pour chercher, on multiplie la matrice par le vecteur de la question : on obtient d'un coup la similarité avec chaque chunk. Jusqu'à environ 100 000 chunks, ce calcul exhaustif prend quelques millisecondes."],
+ recherche:["Retrouver les meilleurs chunks","Trois méthodes côte à côte. <b>Sémantique</b> compare les vecteurs, <b>BM25</b> compte les mots en commun en favorisant les mots rares, <b>hybride</b> fusionne les deux classements par leurs rangs (RRF). Essaie « Combien l'entreprise a-t-elle vendu l'an dernier ? » : aucune méthode lexicale ne relie « vendu » à « chiffre d'affaires ». C'est le cas où un vrai modèle d'embeddings fait la différence."],
+ generation:["Construire le prompt et répondre","Le LLM ne voit que ce prompt : des consignes strictes, les k extraits balisés avec leur page, puis la question. Si la bonne page n'est pas dans les extraits, même le meilleur modèle ne peut pas répondre juste. Augmente k pour voir le compromis : plus de chances d'inclure la bonne page, mais plus de texte et plus de distractions (2023 contre 2024)."],
+ evaluation:["Mesurer au lieu de deviner","On pose 14 questions dont on connaît la page de réponse. Le <b>rappel@k</b> compte les fois où la bonne page est dans le top k ; le <b>MRR</b> récompense le fait d'être en tête. Le tableau du bas recalcule tout pour plusieurs tailles de chunks : c'est ainsi qu'on choisit ses réglages. Sur un vrai rapport de 400 pages, les écarts sont beaucoup plus marqués."]};
+
+function drawMap(){const s=document.querySelector("#map svg");if(!s)return;const W=s.clientWidth,H=s.clientHeight,pad=28;
+  const q=S.step===3?P.proj(I.enc(tok(S.q))):null,all=q?[...P.pts,q]:P.pts;
+  const xs=all.map(p=>p[0]),ys=all.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const X=x=>pad+(x-x0)/((x1-x0)||1)*(W-2*pad-50),Y=y=>H-pad-(y-y0)/((y1-y0)||1)*(H-2*pad);
+  const hits=q?new Set(chercher(I,S.q,S.mode,S.k).map(([,i])=>i)):new Set(),sel=S.step===1?(S.sel||0):-1,lab=W>520;
+  let h="";if(q)hits.forEach(i=>{h+=`<line x1="${X(q[0])}" y1="${Y(q[1])}" x2="${X(P.pts[i][0])}" y2="${Y(P.pts[i][1])}" stroke="#ff5c8a" stroke-opacity=".5" stroke-dasharray="4 4"/>`});
+  P.pts.forEach((p,i)=>{const on=i===sel||hits.has(i);h+=`<g data-c="${i}" style="cursor:pointer"><circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${on?9:6}" fill="hsl(${200+i*137%120},70%,${on?75:55}%)" stroke="${on?"#ff5c8a":"#0a2540"}" stroke-width="2"/>${lab&&CH.length<=30?`<text x="${X(p[0])+10}" y="${Y(p[1])+4}" fill="#a9bfd6" font-size="11">${CH[i].id}</text>`:""}</g>`});
+  if(q)h+=`<text x="${X(q[0])}" y="${Y(q[1])+8}" text-anchor="middle" font-size="26" fill="#ff5c8a">★</text><text x="${X(q[0])+14}" y="${Y(q[1])-8}" font-size="12" fill="#ff5c8a">question</text>`;
+  s.innerHTML=h;s.querySelectorAll("g[data-c]").forEach(g=>g.onclick=()=>{if(S.step===1){S.sel=+g.dataset.c;render()}})}
+const roMap=new ResizeObserver(drawMap);
+
+function render(){const id=STEPS[S.step][0];
+  pipe.querySelectorAll(".st").forEach((b,i)=>b.setAttribute("aria-current",i===S.step));
+  ctl.innerHTML=CTL[id]();view.innerHTML=VIEW[id]();
+  exp.innerHTML=`<h2>${EXP[id][0]}</h2><p>${EXP[id][1]}</p>`;
+  aside.innerHTML=`<p><span class="tag">Notebook ${STEPS[S.step][2]}</span></p><p>Le code Python de cette station, expliqué ligne par ligne, est dans le notebook ${STEPS[S.step][2]} du cours.</p><p>Moteur de cette page : TF-IDF et BM25 recodés en JavaScript, sans modèle neuronal ni LLM.</p>`;
+  bind();const m=document.querySelector("#map");roMap.disconnect();if(m){roMap.observe(m)}}
+function bind(){
+  ctl.querySelectorAll("input[type=range]").forEach(r=>r.oninput=()=>{const v=+r.value;document.getElementById(r.id+"o").textContent=v+(r.id==="k"?"":" car.");S[r.id]=v;
+    if(r.id==="taille"){const c=document.getElementById("chev");c.max=Math.min(300,v-20);if(S.chev>v-20){S.chev=v-20;c.value=S.chev;document.getElementById("chevo").textContent=S.chev+" car."}}
+    if(r.id!=="k")rebuild();view.innerHTML=VIEW[STEPS[S.step][0]]();bindView()});
+  ctl.querySelectorAll("[data-seg] button").forEach(b=>b.onclick=()=>{S[b.parentNode.dataset.seg]=b.dataset.v;if(b.parentNode.dataset.seg==="strat")rebuild();render()});
+  ctl.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>{S.q=b.dataset.q;render()});
+  ctl.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{S.sel=+b.dataset.c;render()});
+  const q=document.getElementById("q");if(q)q.oninput=()=>{S.q=q.value;view.innerHTML=VIEW[STEPS[S.step][0]]();bindView()};
+  bindView()}
+function bindView(){const c=document.getElementById("copy");if(c)c.onclick=async()=>{try{await navigator.clipboard.writeText(document.getElementById("prompt").textContent);c.textContent="Copié"}catch(e){c.textContent="Copie refusée : sélectionne le texte"}};
+  const m=document.querySelector("#map");if(m){roMap.disconnect();roMap.observe(m)}}
+function go(i){S.step=i;if(location.hash!=="#"+STEPS[i][0])history.replaceState(null,"","#"+STEPS[i][0]);render()}
+pipe.querySelectorAll(".st").forEach(b=>b.onclick=()=>go(+b.dataset.i));
+document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT")return;if(e.key==="ArrowRight"&&S.step<5)go(S.step+1);if(e.key==="ArrowLeft"&&S.step>0)go(S.step-1)});
+const fromHash=()=>{const i=STEPS.findIndex(s=>"#"+s[0]===location.hash);return i<0?0:i};
+window.addEventListener("hashchange",()=>{const i=fromHash();if(i!==S.step){S.step=i;render()}});
+rebuild();S.step=fromHash();render();
+}
+</script>
+</body>
+</html>
